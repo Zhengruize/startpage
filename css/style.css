@@ -406,13 +406,9 @@
             opacity: 0;
             will-change: left, top;
         }
-        
-        .cursor-glow.glow-hidden {
-            opacity: 0 !important;
-        }
-        
-        /* 浅色模式光晕：仅当 body 有 glow-light-on 时显示 */
-        .glow-light-on .cursor-glow {
+
+        /* 浅色模式光晕：非深色模式 + glow-light-on 类时显示 */
+        body:not([data-theme="dark"]).glow-light-on .cursor-glow {
             background: radial-gradient(
                 circle,
                 rgba(74, 127, 181, 0.18) 0%,
@@ -421,9 +417,9 @@
             );
             opacity: 1;
         }
-        
-        /* 深色模式光晕：默认显示，除非 body 有 glow-dark-off */
-        [data-theme="dark"] .cursor-glow {
+
+        /* 深色模式光晕：深色模式 + glow-dark-on 类时显示 */
+        [data-theme="dark"].glow-dark-on .cursor-glow {
             background: radial-gradient(
                 circle,
                 rgba(91, 142, 196, 0.22) 0%,
@@ -432,9 +428,10 @@
             );
             opacity: 1;
         }
-        
-        .glow-dark-off .cursor-glow {
-            opacity: 0 !important;
+
+        /* 鼠标离开页面时隐藏光晕（覆盖上述激活状态） */
+        .cursor-glow.glow-hidden {
+            opacity: 0;
         }
 
         /* 天气和时间样式 */

@@ -1519,10 +1519,10 @@ function loadSettings() {
     setCustomSelectValue('locationSelectContainer', location);
     
     // 光晕设置
-    const glowLight = localStorage.getItem('glowLight') === 'true';
+    const glowLight = localStorage.getItem('glowLight') !== 'false'; // 默认开启
     document.getElementById('glowLightToggle').checked = glowLight;
     
-    const glowDark = localStorage.getItem('glowDark') !== 'false';
+    const glowDark = localStorage.getItem('glowDark') !== 'false'; // 默认开启
     document.getElementById('glowDarkToggle').checked = glowDark;
     
     applyGlowSettings();
@@ -1790,7 +1790,7 @@ function applyCardVisibility() {
 
 // 应用光晕设置
 function applyGlowSettings() {
-    const glowLight = localStorage.getItem('glowLight') === 'true';
+    const glowLight = localStorage.getItem('glowLight') !== 'false'; // 默认开启
     const glowDark = localStorage.getItem('glowDark') !== 'false'; // 默认开启
     
     if (glowLight) {
@@ -1799,10 +1799,10 @@ function applyGlowSettings() {
         document.body.classList.remove('glow-light-on');
     }
     
-    if (!glowDark) {
-        document.body.classList.add('glow-dark-off');
+    if (glowDark) {
+        document.body.classList.add('glow-dark-on');
     } else {
-        document.body.classList.remove('glow-dark-off');
+        document.body.classList.remove('glow-dark-on');
     }
 }
 
