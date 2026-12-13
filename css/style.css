@@ -268,7 +268,7 @@
 
         .links-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(var(--grid-min, 150px), 1fr));
             gap: 16px;
         }
 
@@ -324,6 +324,29 @@
         .link-icon i {
             transition: transform 0.35s ease;
             will-change: transform;
+        }
+
+        /* 自定义图片图标 */
+        .link-icon img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: inherit;
+            display: block;
+        }
+
+        /* 拖拽排序状态 */
+        .link-item[draggable="true"] {
+            cursor: grab;
+        }
+
+        .link-item.dragging {
+            opacity: 0.45;
+        }
+
+        .link-item.drag-over {
+            border-color: var(--primary-color);
+            box-shadow: var(--glow-focus);
         }
 
         .link-card.dock-hover .link-icon {
@@ -391,10 +414,10 @@
             z-index: 5;
             top: 0;
             left: 0;
-            width: 200px;
-            height: 200px;
-            margin-left: -100px;
-            margin-top: -100px;
+            width: var(--glow-size, 200px);
+            height: var(--glow-size, 200px);
+            margin-left: calc(var(--glow-size, 200px) / -2);
+            margin-top: calc(var(--glow-size, 200px) / -2);
             border-radius: 50%;
             background: transparent;
             transition: opacity 0.3s ease;
@@ -406,8 +429,8 @@
         body:not([data-theme="dark"]).glow-light-on .cursor-glow {
             background: radial-gradient(
                 circle,
-                rgba(74, 127, 181, 0.18) 0%,
-                rgba(74, 127, 181, 0.06) 35%,
+                var(--glow-light-c1, rgba(74, 127, 181, 0.18)) 0%,
+                var(--glow-light-c2, rgba(74, 127, 181, 0.06)) 35%,
                 transparent 65%
             );
             opacity: 1;
@@ -417,8 +440,8 @@
         [data-theme="dark"].glow-dark-on .cursor-glow {
             background: radial-gradient(
                 circle,
-                rgba(91, 142, 196, 0.22) 0%,
-                rgba(91, 142, 196, 0.07) 35%,
+                var(--glow-dark-c1, rgba(91, 142, 196, 0.22)) 0%,
+                var(--glow-dark-c2, rgba(91, 142, 196, 0.07)) 35%,
                 transparent 65%
             );
             opacity: 1;

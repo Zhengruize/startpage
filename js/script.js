@@ -439,7 +439,7 @@ function renderLinksGrid() {
         
         linkCard.innerHTML = `
             <div class="link-icon">
-                <i class="${link.icon}"></i>
+                ${renderIconHtml(link.icon)}
             </div>
             <span class="link-name">${link.name}</span>
         `;
@@ -464,12 +464,8 @@ function setupDockEffect() {
     
     // ===== 鼠标悬停放大效果（触屏设备跳过） =====
     if (!isTouchDevice) {
-        const maxScale = 1.3;
-        const maxLift = -14;
         const iconMaxScale = 1.22;
         const innerIconMaxScale = 1.28;
-        const radius = 180;
-        const sigma = radius / 4.5;
         let rafId = null;
         
         function resetAll() {
@@ -484,6 +480,11 @@ function setupDockEffect() {
         }
         
         function updateCards(mouseX, mouseY, containerRect) {
+            const dock = window.dockParams;
+            const maxScale = dock.maxScale;
+            const maxLift = dock.maxLift;
+            const radius = dock.radius;
+            const sigma = radius / 4.5;
             let closestCard = null;
             let closestDist = Infinity;
             
@@ -529,6 +530,7 @@ function setupDockEffect() {
         }
         
         container.addEventListener('mousemove', (e) => {
+            if (!window.dockParams.enabled) return;
             if (rafId) cancelAnimationFrame(rafId);
             const containerRect = container.getBoundingClientRect();
             const mouseX = e.clientX - containerRect.left;
@@ -589,7 +591,7 @@ function setupDockEffect() {
             } else {
                 window.location.href = url;
             }
-        }, 200);
+        }, cfgNum('rippleDelay', 200));
     });
     
     // ===== 全局光标光晕 =====
@@ -696,6 +698,38 @@ function renderLinksList() {
         
         // 在链接信息前插入排序选择器
         linkItem.querySelector('.link-info').prepend(orderSelector);
+
+        // 拖拽排序
+        linkItem.draggable = true;
+        linkItem.addEventListener('dragstart', (e) => {
+            linkItem.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', String(index));
+        });
+        linkItem.addEventListener('dragend', () => {
+            linkItem.classList.remove('dragging');
+            linksList.querySelectorAll('.link-item').forEach(el => el.classList.remove('drag-over'));
+        });
+        linkItem.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            linkItem.classList.add('drag-over');
+        });
+        linkItem.addEventListener('dragleave', () => {
+            linkItem.classList.remove('drag-over');
+        });
+        linkItem.addEventListener('drop', (e) => {
+            e.preventDefault();
+            linkItem.classList.remove('drag-over');
+            const from = parseInt(e.dataTransfer.getData('text/plain'), 10);
+            const to = index;
+            if (Number.isNaN(from) || from === to) return;
+            const [movedLink] = links.splice(from, 1);
+            links.splice(to, 0, movedLink);
+            renderLinksList();
+            showSaveCancelButtons();
+        });
+
         linksList.appendChild(linkItem);
     });
     
@@ -711,7 +745,9 @@ function renderLinksList() {
             
             document.getElementById('linkName').value = link.name;
             document.getElementById('linkUrl').value = link.url;
-            setCustomSelectValue('linkIconContainer', link.icon);
+            const isImageIcon = /^https?:\/\//i.test(link.icon || '');
+            document.getElementById('linkIconCustom').value = isImageIcon ? link.icon : '';
+            setCustomSelectValue('linkIconContainer', isImageIcon ? 'fas fa-globe' : link.icon);
             updateIconPreview();
             
             document.getElementById('addLinkBtn').dataset.editingId = linkId;
@@ -761,9 +797,11 @@ function hasChanges() {
 
 // 更新图标预览
 function updateIconPreview() {
-    const iconValue = getCustomSelectValue('linkIconContainer');
+    const customInput = document.getElementById('linkIconCustom');
+    const customValue = customInput ? customInput.value.trim() : '';
+    const iconValue = customValue || getCustomSelectValue('linkIconContainer');
     const iconPreview = document.getElementById('iconPreview');
-    iconPreview.innerHTML = `<i class="${iconValue}"></i>`;
+    iconPreview.innerHTML = renderIconHtml(iconValue);
 }
 
 // 优化的风力描述翻译
@@ -991,14 +1029,45 @@ function setupThemeSwitching() {
 
 // 时间更新功能
 function updateTime() {
-    const now = new Date();
+    // 联网时间源通过偏移量与本地时钟对齐，偏移为 0 时等价于本地时间
+    const now = new Date(Date.now() + (window.timeOffsetMs || 0));
+    const use12 = localStorage.getItem('clockFormat') === '12';
     
     const timeElement = document.getElementById('currentTime');
-    timeElement.textContent = now.toLocaleTimeString('zh-CN');
+    timeElement.textContent = now.toLocaleTimeString('zh-CN', { hour12: use12 });
     
     const dateElement = document.getElementById('currentDate');
     const options = { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' };
     dateElement.textContent = now.toLocaleDateString('zh-CN', options);
+}
+
+// 同步时间数据源：local / worldtimeapi / timeapi
+async function syncTimeSource() {
+    const source = localStorage.getItem('timeSource') || 'local';
+    window.timeOffsetMs = 0;
+    if (source === 'local') return;
+    
+    const tz = cfgStr('timeZone', 'Asia/Shanghai');
+    try {
+        let remoteMs = null;
+        if (source === 'worldtimeapi') {
+            const res = await fetch(`https://worldtimeapi.org/api/timezone/${encodeURIComponent(tz)}`);
+            if (!res.ok) throw new Error('WorldTimeAPI 请求失败');
+            const data = await res.json();
+            remoteMs = new Date(data.datetime).getTime();
+        } else if (source === 'timeapi') {
+            const res = await fetch(`https://timeapi.io/api/Time/current/zone?timeZone=${encodeURIComponent(tz)}`);
+            if (!res.ok) throw new Error('TimeAPI 请求失败');
+            const data = await res.json();
+            remoteMs = new Date(data.dateTime).getTime();
+        }
+        if (remoteMs && !Number.isNaN(remoteMs)) {
+            window.timeOffsetMs = remoteMs - Date.now();
+        }
+    } catch (error) {
+        console.warn('时间数据源不可用，回退本地时间:', error);
+        window.timeOffsetMs = 0;
+    }
 }
 
 // 获取天气信息
@@ -1007,74 +1076,124 @@ async function getWeather() {
     const weatherDetails = document.getElementById('weatherDetails');
     const locationText = document.getElementById('locationText');
     
-    // 获取设置的位置
-    const locationValue = localStorage.getItem('weatherLocation') || '34.2612,108.9423';
+    // 自定义坐标优先于城市选择
+    const customLocation = cfgStr('customLocation', '');
+    const locationValue = customLocation || localStorage.getItem('weatherLocation') || '34.2612,108.9423';
     const [latitude, longitude] = locationValue.split(',').map(Number);
     
     // 更新位置显示
-    const locationContainer = document.getElementById('locationSelectContainer');
-    const selectedOption = locationContainer.querySelector('.select-selected');
-    locationText.textContent = `${selectedOption.textContent}, 中国`;
+    const customName = cfgStr('customLocationName', '');
+    if (customName) {
+        locationText.textContent = customName;
+    } else {
+        const locationContainer = document.getElementById('locationSelectContainer');
+        const selectedOption = locationContainer.querySelector('.select-selected');
+        locationText.textContent = `${selectedOption.textContent}, 中国`;
+    }
+    
+    const unit = localStorage.getItem('tempUnit') === 'f' ? 'f' : 'c';
+    const formatTemp = (celsius) => {
+        if (celsius === null || celsius === undefined || Number.isNaN(celsius)) {
+            return unit === 'f' ? '--°F' : '--°C';
+        }
+        const value = unit === 'f' ? celsius * 9 / 5 + 32 : celsius;
+        return `${Math.round(value)}°${unit === 'f' ? 'F' : 'C'}`;
+    };
     
     try {
-        const weatherResponse = await fetch(
-            `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true&timezone=auto`
-        );
+        const source = localStorage.getItem('weatherSource') || 'open-meteo';
+        let result = null;
         
-        if (!weatherResponse.ok) {
-            throw new Error('天气数据获取失败');
+        if (source === 'accuweather') {
+            result = await fetchAccuWeather(latitude, longitude);
+        } else if (source === 'weather-com') {
+            result = await fetchWeatherCom(latitude, longitude);
+        }
+        if (!result) {
+            result = await fetchOpenMeteo(latitude, longitude);
         }
         
-        const weatherData = await weatherResponse.json();
-        
-        const currentWeather = weatherData.current_weather;
-        weatherTemp.textContent = `${Math.round(currentWeather.temperature)}°C`;
-        
-        const weatherDescriptions = {
-            0: '晴朗',
-            1: '晴',
-            2: '少云',
-            3: '多云',
-            45: '雾',
-            48: '雾',
-            51: '毛毛雨',
-            53: '毛毛雨',
-            55: '毛毛雨',
-            56: '冻毛毛雨',
-            57: '冻毛毛雨',
-            61: '小雨',
-            63: '中雨',
-            65: '大雨',
-            66: '冻雨',
-            67: '冻雨',
-            71: '小雪',
-            73: '中雪',
-            75: '大雪',
-            77: '雪粒',
-            80: '阵雨',
-            81: '阵雨',
-            82: '强阵雨',
-            85: '阵雪',
-            86: '阵雪',
-            95: '雷暴',
-            96: '雷暴',
-            99: '雷暴',
-        };
-        
-        const weatherDesc = weatherDescriptions[currentWeather.weathercode] || '未知';
-        const windLevel = getWindLevel(currentWeather.windspeed);
-        
+        weatherTemp.textContent = formatTemp(result.tempC);
         weatherDetails.innerHTML = `
-            <div>${weatherDesc}</div>
-            <div>${windLevel}</div>
-            <div>风向: ${currentWeather.winddirection}°</div>
+            <div>${result.desc}</div>
+            <div>${getWindLevel(result.windSpeed)}</div>
+            <div>风向: ${result.windDir}°</div>
         `;
         
     } catch (error) {
         console.error('获取天气失败:', error);
-        weatherTemp.textContent = '--°C';
+        weatherTemp.textContent = formatTemp(null);
         weatherDetails.innerHTML = '<div>天气数据获取失败</div>';
     }
+}
+
+// Open-Meteo，无需 API Key
+async function fetchOpenMeteo(latitude, longitude) {
+    const res = await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true&timezone=auto`
+    );
+    if (!res.ok) throw new Error('Open-Meteo 请求失败');
+    const data = await res.json();
+    const current = data.current_weather;
+    const descriptions = {
+        0: '晴朗', 1: '晴', 2: '少云', 3: '多云', 45: '雾', 48: '雾',
+        51: '毛毛雨', 53: '毛毛雨', 55: '毛毛雨', 56: '冻毛毛雨', 57: '冻毛毛雨',
+        61: '小雨', 63: '中雨', 65: '大雨', 66: '冻雨', 67: '冻雨',
+        71: '小雪', 73: '中雪', 75: '大雪', 77: '雪粒',
+        80: '阵雨', 81: '阵雨', 82: '强阵雨', 85: '阵雪', 86: '阵雪',
+        95: '雷暴', 96: '雷暴', 99: '雷暴',
+    };
+    return {
+        tempC: current.temperature,
+        desc: descriptions[current.weathercode] || '未知',
+        windSpeed: current.windspeed,
+        windDir: current.winddirection
+    };
+}
+
+// AccuWeather，需要 API Key，未配置时返回 null 由调用方回退
+async function fetchAccuWeather(latitude, longitude) {
+    const key = cfgStr('accuWeatherKey', '');
+    if (!key) {
+        console.warn('未配置 AccuWeather API Key，回退 Open-Meteo');
+        return null;
+    }
+    const locRes = await fetch(
+        `https://dataservice.accuweather.com/locations/v1/cities/geoposition/search?apikey=${encodeURIComponent(key)}&q=${latitude},${longitude}&language=zh-cn`
+    );
+    if (!locRes.ok) throw new Error('AccuWeather 位置解析失败');
+    const locData = await locRes.json();
+    const curRes = await fetch(
+        `https://dataservice.accuweather.com/currentconditions/v1/${locData.Key}?apikey=${encodeURIComponent(key)}&language=zh-cn&details=true`
+    );
+    if (!curRes.ok) throw new Error('AccuWeather 天气请求失败');
+    const cur = (await curRes.json())[0];
+    return {
+        tempC: cur.Temperature.Metric.Value,
+        desc: cur.WeatherText,
+        windSpeed: cur.Wind.Speed.Metric.Value,
+        windDir: cur.Wind.Direction.Degrees
+    };
+}
+
+// Weather.com，需要 API Key，未配置时返回 null 由调用方回退
+async function fetchWeatherCom(latitude, longitude) {
+    const key = cfgStr('weatherComKey', '');
+    if (!key) {
+        console.warn('未配置 Weather.com API Key，回退 Open-Meteo');
+        return null;
+    }
+    const res = await fetch(
+        `https://api.weather.com/v3/wx/conditions/current?geocode=${latitude},${longitude}&format=json&units=m&language=zh-CN&apiKey=${encodeURIComponent(key)}`
+    );
+    if (!res.ok) throw new Error('Weather.com 请求失败');
+    const data = await res.json();
+    return {
+        tempC: data.temperature,
+        desc: data.wxPhraseLong || '未知',
+        windSpeed: data.windSpeed,
+        windDir: data.windDirection
+    };
 }
 
 // 模态框功能
@@ -1171,7 +1290,7 @@ weatherWidget.addEventListener('click', (e) => {
         } else {
             window.location.href = weatherCardUrl;
         }
-    }, 200);
+    }, cfgNum('rippleDelay', 200));
 });
 
 // 时间卡片跳转（带光晕散开效果）
@@ -1196,7 +1315,7 @@ timeWidget.addEventListener('click', (e) => {
         } else {
             window.location.href = timeCardUrl;
         }
-    }, 200);
+    }, cfgNum('rippleDelay', 200));
 });
 
 // 设置图标点击事件
@@ -1220,7 +1339,7 @@ versionNumber.addEventListener('click', () => {
     }, 2000);
     
     // 如果点击次数达到10次，打开高级设置
-    if (versionClickCount >= 10) {
+    if (versionClickCount >= cfgNum('advancedEntryClicks', 10)) {
         versionClickCount = 0;
         openAdvancedSettings();
     }
@@ -1591,8 +1710,68 @@ function loadAdvancedSettings() {
     const timeSource = localStorage.getItem('timeSource') || 'local';
     setCustomSelectValue('timeSourceContainer', timeSource);
     
+    // 数据源密钥与时区
+    document.getElementById('accuWeatherKey').value = localStorage.getItem('accuWeatherKey') || '';
+    document.getElementById('weatherComKey').value = localStorage.getItem('weatherComKey') || '';
+    document.getElementById('timeZoneInput').value = localStorage.getItem('timeZone') || 'Asia/Shanghai';
+
+    // 自定义位置与搜索
+    document.getElementById('customLocationInput').value = localStorage.getItem('customLocation') || '';
+    document.getElementById('customLocationNameInput').value = localStorage.getItem('customLocationName') || '';
+    document.getElementById('customSearchUrlInput').value = localStorage.getItem('customSearchUrl') || '';
+
+    // 外观与行为
+    document.getElementById('pageTitleInput').value = cfgStr('pageTitle', '主页');
+    document.getElementById('gridMinWidthInput').value = cfgNum('gridMinWidth', 150);
+    document.getElementById('dockEnabledToggle').checked = cfgBool('dockEnabled', true);
+    document.getElementById('dockScaleInput').value = cfgNum('dockScale', 130);
+    document.getElementById('dockRadiusInput').value = cfgNum('dockRadius', 180);
+    document.getElementById('dockLiftInput').value = cfgNum('dockLift', 14);
+    document.getElementById('rippleDelayInput').value = cfgNum('rippleDelay', 200);
+    document.getElementById('glowSizeInput').value = cfgNum('glowSize', 200);
+    document.getElementById('glowColorInput').value = localStorage.getItem('glowColor') || '#4a7fb5';
+    document.getElementById('glowAlphaInput').value = cfgNum('glowAlpha', 18);
+    document.getElementById('tempUnitToggle').checked = localStorage.getItem('tempUnit') === 'f';
+    document.getElementById('tempUnitLabel').textContent = localStorage.getItem('tempUnit') === 'f' ? '华氏度' : '摄氏度';
+    document.getElementById('clockFormatToggle').checked = localStorage.getItem('clockFormat') === '12';
+    document.getElementById('clockFormatLabel').textContent = localStorage.getItem('clockFormat') === '12' ? '12 小时' : '24 小时';
+    document.getElementById('advancedEntryClicksInput').value = cfgNum('advancedEntryClicks', 10);
+
     // 保存原始状态用于比较
     saveAdvancedSettingsOriginalState();
+}
+
+// 新增配置项的当前界面状态
+function collectExtraAdvancedState() {
+    const val = id => {
+        const el = document.getElementById(id);
+        return el ? el.value : '';
+    };
+    const chk = id => {
+        const el = document.getElementById(id);
+        return el ? el.checked : false;
+    };
+    return {
+        accuWeatherKey: val('accuWeatherKey'),
+        weatherComKey: val('weatherComKey'),
+        timeZone: val('timeZoneInput'),
+        customLocation: val('customLocationInput'),
+        customLocationName: val('customLocationNameInput'),
+        customSearchUrl: val('customSearchUrlInput'),
+        pageTitle: val('pageTitleInput'),
+        gridMinWidth: val('gridMinWidthInput'),
+        dockEnabled: chk('dockEnabledToggle'),
+        dockScale: val('dockScaleInput'),
+        dockRadius: val('dockRadiusInput'),
+        dockLift: val('dockLiftInput'),
+        rippleDelay: val('rippleDelayInput'),
+        glowSize: val('glowSizeInput'),
+        glowColor: val('glowColorInput'),
+        glowAlpha: val('glowAlphaInput'),
+        tempUnit: chk('tempUnitToggle'),
+        clockFormat: chk('clockFormatToggle'),
+        advancedEntryClicks: val('advancedEntryClicksInput')
+    };
 }
 
 // 保存高级设置原始状态
@@ -1612,7 +1791,8 @@ function saveAdvancedSettingsOriginalState() {
         showWeatherCard: document.getElementById('showWeatherCardToggle').checked,
         weatherUpdateInterval: weatherUpdateIntervalValue.textContent,
         weatherSource: getCustomSelectValue('weatherSourceContainer'),
-        timeSource: getCustomSelectValue('timeSourceContainer')
+        timeSource: getCustomSelectValue('timeSourceContainer'),
+        ...collectExtraAdvancedState()
     };
 }
 
@@ -1633,7 +1813,8 @@ function hasAdvancedSettingsChanges() {
         showWeatherCard: document.getElementById('showWeatherCardToggle').checked,
         weatherUpdateInterval: weatherUpdateIntervalValue.textContent,
         weatherSource: getCustomSelectValue('weatherSourceContainer'),
-        timeSource: getCustomSelectValue('timeSourceContainer')
+        timeSource: getCustomSelectValue('timeSourceContainer'),
+        ...collectExtraAdvancedState()
     };
     
     return JSON.stringify(currentState) !== JSON.stringify(advancedSettingsOriginalState);
@@ -1717,6 +1898,36 @@ function saveAdvancedSettings() {
     const timeSource = getCustomSelectValue('timeSourceContainer');
     localStorage.setItem('timeSource', timeSource);
     
+    // 数据源密钥与时区
+    localStorage.setItem('accuWeatherKey', document.getElementById('accuWeatherKey').value.trim());
+    localStorage.setItem('weatherComKey', document.getElementById('weatherComKey').value.trim());
+    localStorage.setItem('timeZone', document.getElementById('timeZoneInput').value.trim() || 'Asia/Shanghai');
+
+    // 自定义位置与搜索
+    localStorage.setItem('customLocation', document.getElementById('customLocationInput').value.trim());
+    localStorage.setItem('customLocationName', document.getElementById('customLocationNameInput').value.trim());
+    localStorage.setItem('customSearchUrl', document.getElementById('customSearchUrlInput').value.trim());
+
+    // 外观与行为
+    localStorage.setItem('pageTitle', document.getElementById('pageTitleInput').value.trim() || '主页');
+    localStorage.setItem('gridMinWidth', document.getElementById('gridMinWidthInput').value || '150');
+    localStorage.setItem('dockEnabled', document.getElementById('dockEnabledToggle').checked);
+    localStorage.setItem('dockScale', document.getElementById('dockScaleInput').value || '130');
+    localStorage.setItem('dockRadius', document.getElementById('dockRadiusInput').value || '180');
+    localStorage.setItem('dockLift', document.getElementById('dockLiftInput').value || '14');
+    localStorage.setItem('rippleDelay', document.getElementById('rippleDelayInput').value || '200');
+    localStorage.setItem('glowSize', document.getElementById('glowSizeInput').value || '200');
+    const glowColorValue = document.getElementById('glowColorInput').value || '';
+    // 与默认色一致时存空值，保持浅色/深色各自的默认配色
+    localStorage.setItem('glowColor', glowColorValue.toLowerCase() === '#4a7fb5' ? '' : glowColorValue);
+    localStorage.setItem('glowAlpha', document.getElementById('glowAlphaInput').value || '18');
+    localStorage.setItem('tempUnit', document.getElementById('tempUnitToggle').checked ? 'f' : 'c');
+    localStorage.setItem('clockFormat', document.getElementById('clockFormatToggle').checked ? '12' : '24');
+    localStorage.setItem('advancedEntryClicks', document.getElementById('advancedEntryClicksInput').value || '10');
+
+    document.getElementById('tempUnitLabel').textContent = localStorage.getItem('tempUnit') === 'f' ? '华氏度' : '摄氏度';
+    document.getElementById('clockFormatLabel').textContent = localStorage.getItem('clockFormat') === '12' ? '12 小时' : '24 小时';
+
     // 更新界面显示
     document.getElementById('searchOpenModeLabel').textContent = searchOpenInNewTab ? '新标签页' : '当前页面';
     document.getElementById('quickLinksOpenModeLabel').textContent = quickLinksOpenInNewTab ? '新标签页' : '当前页面';
@@ -1726,6 +1937,12 @@ function saveAdvancedSettings() {
     
     // 重新设置天气更新间隔
     setupWeatherUpdateInterval();
+
+    // 立即应用外观与数据源变更
+    applyAppearanceSettings();
+    getWeather();
+    syncTimeSource();
+    updateTime();
     
     // 保存新的原始状态
     saveAdvancedSettingsOriginalState();
@@ -1750,6 +1967,11 @@ function resetAdvancedSettings() {
     localStorage.removeItem('weatherUpdateInterval');
     localStorage.removeItem('weatherSource');
     localStorage.removeItem('timeSource');
+    ['accuWeatherKey', 'weatherComKey', 'timeZone', 'customLocation', 'customLocationName',
+     'customSearchUrl', 'pageTitle', 'gridMinWidth', 'dockEnabled', 'dockScale', 'dockRadius',
+     'dockLift', 'rippleDelay', 'glowSize', 'glowColor', 'glowAlpha', 'tempUnit', 'clockFormat',
+     'advancedEntryClicks'].forEach(key => localStorage.removeItem(key));
+    applyAppearanceSettings();
     
     // 应用默认圆角
     applyDefaultBorderRadius();
@@ -1812,6 +2034,95 @@ function applyGlassSettings() {
         document.body.classList.remove('no-glass');
     } else {
         document.body.classList.add('no-glass');
+    }
+}
+
+/* ===== 可配置外观与行为 ===== */
+
+function cfgBool(key, def) {
+    const v = localStorage.getItem(key);
+    return v === null ? def : v !== 'false';
+}
+
+function cfgNum(key, def) {
+    const v = parseInt(localStorage.getItem(key), 10);
+    return Number.isNaN(v) ? def : v;
+}
+
+function cfgStr(key, def) {
+    const v = localStorage.getItem(key);
+    return v === null || v === '' ? def : v;
+}
+
+function clampNum(value, min, max) {
+    return Math.min(Math.max(value, min), max);
+}
+
+function hexToRgb(hex) {
+    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
+    return m ? `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}` : null;
+}
+
+// 图标既支持 Font Awesome 类名，也支持图片地址
+function renderIconHtml(icon) {
+    if (!icon) return '<i class="fas fa-globe"></i>';
+    if (/^https?:\/\//i.test(icon)) {
+        return `<img src="${icon}" alt="">`;
+    }
+    return `<i class="${icon}"></i>`;
+}
+
+// Dock 运行时参数，保存设置后立即生效
+window.dockParams = {
+    enabled: true,
+    maxScale: 1.3,
+    maxLift: -14,
+    radius: 180
+};
+
+function applyAppearanceSettings() {
+    const dockEnabled = cfgBool('dockEnabled', true);
+    window.dockParams.enabled = dockEnabled;
+    window.dockParams.maxScale = clampNum(cfgNum('dockScale', 130), 100, 200) / 100;
+    window.dockParams.maxLift = -clampNum(cfgNum('dockLift', 14), 0, 40);
+    window.dockParams.radius = clampNum(cfgNum('dockRadius', 180), 60, 400);
+    document.body.classList.toggle('dock-off', !dockEnabled);
+
+    document.documentElement.style.setProperty('--grid-min', clampNum(cfgNum('gridMinWidth', 150), 100, 400) + 'px');
+    document.documentElement.style.setProperty('--glow-size', clampNum(cfgNum('glowSize', 200), 80, 600) + 'px');
+
+    // 光晕颜色与强度
+    const alpha = clampNum(cfgNum('glowAlpha', 18), 0, 60) / 100;
+    const customColor = cfgStr('glowColor', '');
+    const lightRgb = customColor ? hexToRgb(customColor) : null;
+    const darkRgb = lightRgb || '91, 142, 196';
+    const lightBase = lightRgb || '74, 127, 181';
+
+    if (customColor && !lightRgb) {
+        // 颜色格式非法，退回默认
+        document.documentElement.style.removeProperty('--glow-light-c1');
+        document.documentElement.style.removeProperty('--glow-light-c2');
+        document.documentElement.style.removeProperty('--glow-dark-c1');
+        document.documentElement.style.removeProperty('--glow-dark-c2');
+    } else {
+        document.documentElement.style.setProperty('--glow-light-c1', `rgba(${lightBase}, ${alpha})`);
+        document.documentElement.style.setProperty('--glow-light-c2', `rgba(${lightBase}, ${(alpha * 0.33).toFixed(3)})`);
+        document.documentElement.style.setProperty('--glow-dark-c1', `rgba(${darkRgb}, ${Math.min(alpha + 0.04, 1)})`);
+        document.documentElement.style.setProperty('--glow-dark-c2', `rgba(${darkRgb}, ${(alpha * 0.32).toFixed(3)})`);
+    }
+
+    document.title = cfgStr('pageTitle', '主页');
+
+    // 关闭 Dock 时清除已应用的缩放
+    if (!dockEnabled) {
+        document.querySelectorAll('.link-card').forEach(card => {
+            card.style.transform = '';
+            card.classList.remove('dock-hover');
+            const icon = card.querySelector('.link-icon');
+            if (icon) icon.style.transform = '';
+            const innerIcon = icon ? icon.querySelector('i') : null;
+            if (innerIcon) innerIcon.style.transform = '';
+        });
     }
 }
 
@@ -1951,7 +2262,8 @@ window.addEventListener('click', (e) => {
 addLinkBtn.addEventListener('click', () => {
     const name = document.getElementById('linkName').value.trim();
     const url = document.getElementById('linkUrl').value.trim();
-    const icon = getCustomSelectValue('linkIconContainer');
+    const customIcon = document.getElementById('linkIconCustom').value.trim();
+    const icon = customIcon || getCustomSelectValue('linkIconContainer');
     
     if (!name || !url) {
         customDialog.alert('请输入网站名称和地址', '输入错误');
@@ -2002,6 +2314,7 @@ addLinkBtn.addEventListener('click', () => {
 function resetForm() {
     document.getElementById('linkName').value = '';
     document.getElementById('linkUrl').value = '';
+    document.getElementById('linkIconCustom').value = '';
     setCustomSelectValue('linkIconContainer', 'fas fa-globe');
     updateIconPreview();
     delete addLinkBtn.dataset.editingId;
@@ -2040,20 +2353,27 @@ function performSearch() {
                 window.location.href = url;
             }
         } else {
-            // 如果是搜索关键词
-            switch (searchEngine) {
-                case 'bing':
-                    searchUrl = `https://www.bing.com/search?q=${encodeURIComponent(query)}`;
-                    break;
-                case 'sogou':
-                    searchUrl = `https://www.sogou.com/web?query=${encodeURIComponent(query)}`;
-                    break;
-                case '360':
-                    searchUrl = `https://www.so.com/s?q=${encodeURIComponent(query)}`;
-                    break;
-                case 'baidu':
-                default:
-                    searchUrl = `https://www.baidu.com/s?wd=${encodeURIComponent(query)}`;
+            const customSearchUrl = cfgStr('customSearchUrl', '');
+            if (customSearchUrl) {
+                // 自定义搜索地址，%s 为关键词占位
+                searchUrl = customSearchUrl.includes('%s')
+                    ? customSearchUrl.replace('%s', encodeURIComponent(query))
+                    : customSearchUrl + encodeURIComponent(query);
+            } else {
+                switch (searchEngine) {
+                    case 'bing':
+                        searchUrl = `https://www.bing.com/search?q=${encodeURIComponent(query)}`;
+                        break;
+                    case 'sogou':
+                        searchUrl = `https://www.sogou.com/web?query=${encodeURIComponent(query)}`;
+                        break;
+                    case '360':
+                        searchUrl = `https://www.so.com/s?q=${encodeURIComponent(query)}`;
+                        break;
+                    case 'baidu':
+                    default:
+                        searchUrl = `https://www.baidu.com/s?wd=${encodeURIComponent(query)}`;
+                }
             }
             
             const searchOpenInNewTab = localStorage.getItem('searchOpenInNewTab') === 'true';
@@ -2098,11 +2418,89 @@ function init() {
     // 应用卡片显示设置
     applyCardVisibility();
     
+    // 应用可配置外观与时间源
+    applyAppearanceSettings();
+    syncTimeSource();
+    
     // 初始化自定义选择框
     initCustomSelects();
     
     // 初始化圆角控制
     setupBorderRadiusControls();
+}
+
+/* ===== 配置导入导出 ===== */
+const CONFIG_STORAGE_KEYS = [
+    'theme', 'systemTheme', 'userManuallySwitchedTheme',
+    'searchEngine', 'searchOpenInNewTab', 'customSearchUrl',
+    'quickLinksOpenInNewTab', 'customLinks',
+    'weatherLocation', 'weatherSource', 'weatherUpdateInterval', 'weatherCardUrl',
+    'timeSource', 'timeCardUrl', 'timeZone',
+    'showWeatherCard', 'showTimeCard', 'glassEffect',
+    'glowLight', 'glowDark', 'glowSize', 'glowColor', 'glowAlpha',
+    'dialogBorderRadius', 'selectBorderRadius', 'inputBorderRadius', 'buttonBorderRadius',
+    'cardBorderRadius', 'iconBorderRadius',
+    'dockEnabled', 'dockScale', 'dockRadius', 'dockLift', 'rippleDelay',
+    'tempUnit', 'clockFormat', 'gridMinWidth', 'pageTitle', 'advancedEntryClicks',
+    'customLocation', 'customLocationName', 'accuWeatherKey', 'weatherComKey'
+];
+
+function exportConfig() {
+    const payload = {
+        app: 'startpage',
+        version: 15,
+        exportedAt: new Date().toISOString(),
+        settings: {}
+    };
+    CONFIG_STORAGE_KEYS.forEach(key => {
+        const value = localStorage.getItem(key);
+        if (value !== null) payload.settings[key] = value;
+    });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `startpage-config-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+}
+
+function importConfig(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+        try {
+            const parsed = JSON.parse(reader.result);
+            const settings = parsed.settings || parsed;
+            let count = 0;
+            CONFIG_STORAGE_KEYS.forEach(key => {
+                if (Object.prototype.hasOwnProperty.call(settings, key)) {
+                    localStorage.setItem(key, String(settings[key]));
+                    count++;
+                }
+            });
+            if (count === 0) throw new Error('没有可识别的配置项');
+            customDialog.alert(`已导入 ${count} 项配置，页面即将刷新`, '导入成功');
+            setTimeout(() => location.reload(), 800);
+        } catch (error) {
+            customDialog.alert('配置文件解析失败：' + error.message, '导入失败');
+        }
+    };
+    reader.readAsText(file);
+}
+
+const exportConfigBtn = document.getElementById('exportConfigBtn');
+if (exportConfigBtn) exportConfigBtn.addEventListener('click', exportConfig);
+
+const importConfigBtn = document.getElementById('importConfigBtn');
+const importConfigFile = document.getElementById('importConfigFile');
+if (importConfigBtn && importConfigFile) {
+    importConfigBtn.addEventListener('click', () => importConfigFile.click());
+    importConfigFile.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) importConfig(e.target.files[0]);
+        e.target.value = '';
+    });
 }
 
 // 启动初始化
