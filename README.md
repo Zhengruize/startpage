@@ -2,7 +2,7 @@
 
 纯静态个人起始页。三个文件，零构建步骤，零运行时框架。
 
-当前版本 `v15.0.0`。
+当前版本 `v15.1.0`。
 
 ## 功能
 
@@ -16,6 +16,7 @@
 | 主题 | 浅色 / 深色，支持跟随系统，手动切换后覆盖系统设置 | 是 |
 | 光标光晕 | 跟随鼠标的径向渐变层，浅色与深色模式独立开关，直径 / 颜色 / 强度可调 | 是 |
 | Dock 动效 | 卡片基于高斯衰减函数弹性缩放，可总开关并调整放大倍率 / 影响半径 / 抬升高度 | 是 |
+| 弹窗动效 | 进入与退出动画各自独立选择，共 5 种预设，时长可调 | 是 |
 | 点击涟漪 | 点击位置向外扩散，跳转延迟可调（默认 200 ms） | 是 |
 | 布局 | 卡片最小列宽、页面标题可调 | 是 |
 | 配置迁移 | 导出 / 导入 JSON 配置文件 | 是 |
@@ -90,9 +91,9 @@ lift      = -14px × influence
 
 `div.cursor-glow` 由 JS 动态插入 `body`，尺寸 200×200，`position: fixed`，`z-index: 5`，位于卡片之上、弹窗之下。位置通过 `transform: translate3d(x, y, 0)` 更新，避免 `left` / `top` 触发布局；直径、颜色与强度通过 CSS 变量 `--glow-size`、`--glow-light-c1/c2`、`--glow-dark-c1/c2` 注入。显示状态由 `body` 上的 `glow-light-on` / `glow-dark-on` 类控制，鼠标移出页面时追加 `.glow-hidden`。
 
-### 触屏适配
+### 输入设备自适应
 
-同时满足以下任一条件即判定为触屏设备：
+启动时先按硬件能力给出初始判断：
 
 ```js
 'ontouchstart' in window
@@ -101,7 +102,14 @@ navigator.msMaxTouchPoints > 0
 window.matchMedia('(pointer: coarse)').matches
 ```
 
-命中后不创建光晕层、不绑定 Dock 事件，样式侧通过 `@media (hover: none) and (pointer: coarse)` 与 `body[data-touch]` 将卡片切换为 `:active` 按压反馈。
+运行期间不再沿用这一静态结论，而是通过 Pointer Events 的 `pointerType` 实时切换 `inputMode`：
+
+| 触发 | 结果 |
+| --- | --- |
+| `pointermove` / `pointerdown` 且 `pointerType === 'mouse'` | 切到鼠标模式，启用 Dock 动效与光标光晕 |
+| `pointerdown` 且 `pointerType === 'touch'` / `'pen'` | 切到触摸模式，立即复位卡片缩放、隐藏光晕 |
+
+因此二合一设备可以在「触屏笔记本 + 外接鼠标」场景下正常工作：用鼠标时动效与光晕生效，改用手指点屏幕时立即停止。切换动作以 `inputmodechange` 事件广播，Dock 与光晕各自监听并复位。当前模式同时写入 `body[data-input]` 与 `body[data-touch]`（后者用于兼容既有触屏样式）。
 
 ### 弹窗
 
@@ -115,13 +123,25 @@ window.matchMedia('(pointer: coarse)').matches
 
 遮罩层为 50% 黑色 + `backdrop-filter: blur(6px)`，内容面板为 60% 半透明 + `backdrop-filter: blur(36px) saturate(180%)`。
 
+进出动画由两套 keyframes 组成，通过 `body[data-anim-in]` 与 `body[data-anim-out]` 选择：
+
+| 值 | 进入 | 退出 |
+| --- | --- | --- |
+| `scale` | 0.9 → 1 | 1 → 0.86 |
+| `slide` | 下移 48px → 原位 | 原位 → 下移 36px |
+| `fade` | 透明度 0 → 1 | 透明度 1 → 0 |
+| `bounce` | 0.82 → 1.04 → 1 | 1 → 1.03 → 0.9 |
+| `flip` | 绕 X 轴 -24° → 0° | 0° → 20° |
+
+时长由 CSS 变量 `--dlg-dur-in` / `--dlg-dur-out` 注入，退出时长默认取进入的 75%。关闭时先加 `.fade-out` 类，等待退出时长后再摘除 `.active`，因此退出动画能完整播放。
+
 ### 高级设置
 
-关于页的版本号在 2 秒内点击 10 次后显示高级设置入口。该面板包含打开方式、天气与时间卡片跳转地址、6 个独立圆角控制器、卡片显隐开关、天气更新间隔。
+关于页的版本号在 2 秒内连续点击若干次后解锁高级设置入口，次数可配（默认 10，范围 3–30）。该面板包含打开方式、天气与时间卡片跳转地址、6 个独立圆角控制器、卡片显隐、天气更新间隔、数据源与密钥、外观参数、弹窗动效，以及配置导入导出。
 
 ## 数据存储
 
-全部设置保存在 `localStorage`，共 43 个键（导出 / 导入使用同一份白名单）：
+全部设置保存在 `localStorage`，共 46 个键（导出 / 导入使用同一份白名单）：
 
 | 分类 | 键 |
 | --- | --- |
@@ -140,6 +160,7 @@ window.matchMedia('(pointer: coarse)').matches
 | 自定义搜索 | `customSearchUrl` |
 | 数据源密钥 | `accuWeatherKey`、`weatherComKey` |
 | 圆角 | `dialogBorderRadius`、`selectBorderRadius`、`inputBorderRadius`、`buttonBorderRadius`、`cardBorderRadius`、`iconBorderRadius` |
+| 弹窗动效 | `dialogAnimIn`、`dialogAnimOut`、`dialogAnimDuration` |
 
 圆角为 6 个独立 CSS 变量，运行时默认值：对话框 20、选择框 16、输入框 16、按钮 20、卡片 20、图标 50（单位 px，图标为百分比）。
 

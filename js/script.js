@@ -28,13 +28,50 @@ let versionClickTimeout = null;
 // 高级设置相关变量
 let advancedSettingsOriginalState = {};
 
-// ===== 触屏设备检测 =====
-const isTouchDevice = (() => {
+// ===== 输入设备检测（支持二合一设备在鼠标 / 触摸之间动态切换） =====
+const hasTouchHardware = (() => {
     return ('ontouchstart' in window) ||
            (navigator.maxTouchPoints > 0) ||
            (navigator.msMaxTouchPoints > 0) ||
            (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 })();
+
+// 当前正在使用的输入方式：'mouse' | 'touch'
+let inputMode = hasTouchHardware ? 'touch' : 'mouse';
+
+function setInputMode(mode) {
+    if (mode === inputMode) return;
+    inputMode = mode;
+    document.body.dataset.input = mode;
+    if (mode === 'touch') {
+        document.body.setAttribute('data-touch', '');
+    } else {
+        document.body.removeAttribute('data-touch');
+    }
+    document.dispatchEvent(new CustomEvent('inputmodechange', { detail: { mode: mode } }));
+}
+
+function initInputModeDetection() {
+    document.body.dataset.input = inputMode;
+    if (inputMode === 'touch') {
+        document.body.setAttribute('data-touch', '');
+    }
+    
+    if (window.PointerEvent) {
+        // Pointer Events 能区分 pointerType，是二合一设备最可靠的判断依据
+        window.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'mouse') setInputMode('mouse');
+            else if (e.pointerType === 'touch' || e.pointerType === 'pen') setInputMode('touch');
+        }, { passive: true, capture: true });
+        
+        window.addEventListener('pointermove', (e) => {
+            if (e.pointerType === 'mouse') setInputMode('mouse');
+        }, { passive: true, capture: true });
+    } else {
+        window.addEventListener('mousemove', () => setInputMode('mouse'), { passive: true, capture: true });
+        window.addEventListener('touchstart', () => setInputMode('touch'), { passive: true, capture: true });
+    }
+}
 
 // 自定义选择框功能
 function initCustomSelects() {
@@ -337,7 +374,7 @@ class CustomDialog {
             // 重置按钮显示状态
             this.cancelBtn.style.display = 'block';
             this.saveBtn.style.display = 'none';
-        }, 300);
+        }, getDialogExitMs());
     }
     
     confirm(message, title = '确认') {
@@ -463,104 +500,96 @@ function setupDockEffect() {
     if (!container) return;
     
     // ===== 鼠标悬停放大效果（触屏设备跳过） =====
-    if (!isTouchDevice) {
-        const iconMaxScale = 1.22;
-        const innerIconMaxScale = 1.28;
-        let rafId = null;
-        
-        function resetAll() {
-            cards.forEach(card => {
-                card.style.transform = '';
-                card.classList.remove('dock-hover');
-                const icon = card.querySelector('.link-icon');
-                const innerIcon = icon ? icon.querySelector('i') : null;
-                if (icon) icon.style.transform = '';
-                if (innerIcon) innerIcon.style.transform = '';
-            });
-        }
-        
-        function updateCards(mouseX, mouseY, containerRect) {
-            const dock = window.dockParams;
-            const maxScale = dock.maxScale;
-            const maxLift = dock.maxLift;
-            const radius = dock.radius;
-            const sigma = radius / 4.5;
-            let closestCard = null;
-            let closestDist = Infinity;
-            
-            cards.forEach(card => {
-                const cardRect = card.getBoundingClientRect();
-                const cardCenterX = cardRect.left + cardRect.width / 2 - containerRect.left;
-                const cardCenterY = cardRect.top + cardRect.height / 2 - containerRect.top;
-                
-                const dx = mouseX - cardCenterX;
-                const dy = mouseY - cardCenterY;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-                
-                const influence = Math.exp(-(dist * dist) / (2 * sigma * sigma));
-                const cardScale = 1 + (maxScale - 1) * influence;
-                const lift = maxLift * influence;
-                
-                card.style.transform = `scale(${cardScale})`;
-                
-                const icon = card.querySelector('.link-icon');
-                const innerIcon = icon ? icon.querySelector('i') : null;
-                if (icon) {
-                    const iconScale = 1 + (iconMaxScale - 1) * influence;
-                    icon.style.transform = `translateY(${lift}px) scale(${iconScale})`;
-                }
-                if (innerIcon) {
-                    const iScale = 1 + (innerIconMaxScale - 1) * influence;
-                    innerIcon.style.transform = `scale(${iScale})`;
-                }
-                
-                if (dist < closestDist) {
-                    closestDist = dist;
-                    closestCard = card;
-                }
-            });
-            
-            cards.forEach(card => {
-                if (card === closestCard && closestDist < radius * 0.5) {
-                    card.classList.add('dock-hover');
-                } else {
-                    card.classList.remove('dock-hover');
-                }
-            });
-        }
-        
-        container.addEventListener('mousemove', (e) => {
-            if (!window.dockParams.enabled) return;
-            if (rafId) cancelAnimationFrame(rafId);
-            const containerRect = container.getBoundingClientRect();
-            const mouseX = e.clientX - containerRect.left;
-            const mouseY = e.clientY - containerRect.top;
-            rafId = requestAnimationFrame(() => {
-                updateCards(mouseX, mouseY, containerRect);
-            });
-        });
-        
-        container.addEventListener('mouseleave', () => {
-            if (rafId) cancelAnimationFrame(rafId);
-            resetAll();
-        });
-        
-        // 触摸设备标尺事件
-        container.addEventListener('touchmove', (e) => {
-            if (rafId) cancelAnimationFrame(rafId);
-            const containerRect = container.getBoundingClientRect();
-            const touchX = e.touches[0].clientX - containerRect.left;
-            const touchY = e.touches[0].clientY - containerRect.top;
-            rafId = requestAnimationFrame(() => {
-                updateCards(touchX, touchY, containerRect);
-            });
-        }, { passive: true });
-        
-        container.addEventListener('touchend', () => {
-            if (rafId) cancelAnimationFrame(rafId);
-            resetAll();
+    const iconMaxScale = 1.22;
+    const innerIconMaxScale = 1.28;
+    let rafId = null;
+    
+    function resetAll() {
+        cards.forEach(card => {
+            card.style.transform = '';
+            card.classList.remove('dock-hover');
+            const icon = card.querySelector('.link-icon');
+            const innerIcon = icon ? icon.querySelector('i') : null;
+            if (icon) icon.style.transform = '';
+            if (innerIcon) innerIcon.style.transform = '';
         });
     }
+    
+    function updateCards(mouseX, mouseY, containerRect) {
+        const dock = window.dockParams;
+        const maxScale = dock.maxScale;
+        const maxLift = dock.maxLift;
+        const radius = dock.radius;
+        const sigma = radius / 4.5;
+        let closestCard = null;
+        let closestDist = Infinity;
+        
+        cards.forEach(card => {
+            const cardRect = card.getBoundingClientRect();
+            const cardCenterX = cardRect.left + cardRect.width / 2 - containerRect.left;
+            const cardCenterY = cardRect.top + cardRect.height / 2 - containerRect.top;
+            
+            const dx = mouseX - cardCenterX;
+            const dy = mouseY - cardCenterY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            
+            const influence = Math.exp(-(dist * dist) / (2 * sigma * sigma));
+            const cardScale = 1 + (maxScale - 1) * influence;
+            const lift = maxLift * influence;
+            
+            card.style.transform = `scale(${cardScale})`;
+            
+            const icon = card.querySelector('.link-icon');
+            const innerIcon = icon ? icon.querySelector('i') : null;
+            if (icon) {
+                const iconScale = 1 + (iconMaxScale - 1) * influence;
+                icon.style.transform = `translateY(${lift}px) scale(${iconScale})`;
+            }
+            if (innerIcon) {
+                const iScale = 1 + (innerIconMaxScale - 1) * influence;
+                innerIcon.style.transform = `scale(${iScale})`;
+            }
+            
+            if (dist < closestDist) {
+                closestDist = dist;
+                closestCard = card;
+            }
+        });
+        
+        cards.forEach(card => {
+            if (card === closestCard && closestDist < radius * 0.5) {
+                card.classList.add('dock-hover');
+            } else {
+                card.classList.remove('dock-hover');
+            }
+        });
+    }
+    
+    container.addEventListener('mousemove', (e) => {
+        if (!window.dockParams.enabled) return;
+        // 二合一设备：触摸操作期间不触发动效
+        if (inputMode !== 'mouse') return;
+        if (rafId) cancelAnimationFrame(rafId);
+        const containerRect = container.getBoundingClientRect();
+        const mouseX = e.clientX - containerRect.left;
+        const mouseY = e.clientY - containerRect.top;
+        rafId = requestAnimationFrame(() => {
+            updateCards(mouseX, mouseY, containerRect);
+        });
+    });
+    
+    container.addEventListener('mouseleave', () => {
+        if (rafId) cancelAnimationFrame(rafId);
+        resetAll();
+    });
+    
+    // 输入方式切换：从鼠标切到触摸时立即复位，触摸期间不产生 Dock 动效
+    document.addEventListener('inputmodechange', (e) => {
+        if (e.detail.mode !== 'mouse') {
+            if (rafId) cancelAnimationFrame(rafId);
+            resetAll();
+        }
+    });
     
     // 点击涟漪：光晕散开效果 + 延迟跳转（所有设备通用）
     container.addEventListener('click', (e) => {
@@ -598,11 +627,8 @@ function setupDockEffect() {
     setupGlobalCursorGlow();
 }
 
-// 全局光标光晕：鼠标在哪，光晕跟随到哪（仅暗色模式下生效，触屏设备跳过）
+// 全局光标光晕：鼠标在哪，光晕跟随到哪（按当前输入设备决定是否显示）
 function setupGlobalCursorGlow() {
-    // 触屏设备没有鼠标，不需要光晕
-    if (isTouchDevice) return;
-    
     const glow = document.createElement('div');
     glow.className = 'cursor-glow';
     document.body.appendChild(glow);
@@ -614,6 +640,7 @@ function setupGlobalCursorGlow() {
     }
     
     document.addEventListener('mousemove', (e) => {
+        if (inputMode !== 'mouse') return;
         if (rafId) cancelAnimationFrame(rafId);
         rafId = requestAnimationFrame(() => {
             updateGlow(e.clientX, e.clientY);
@@ -628,6 +655,15 @@ function setupGlobalCursorGlow() {
     // 鼠标进入页面时显示光晕
     document.addEventListener('mouseenter', () => {
         glow.classList.remove('glow-hidden');
+    });
+    
+    // 输入方式切换时同步光晕可见性
+    document.addEventListener('inputmodechange', (e) => {
+        if (e.detail.mode === 'touch') {
+            glow.classList.add('glow-hidden');
+        } else {
+            glow.classList.remove('glow-hidden');
+        }
     });
 }
 
@@ -1361,7 +1397,7 @@ function closeModalWithAnimation(modal) {
         if (modal === customizeModal) {
             addLinkModal.classList.remove('active', 'fade-out');
         }
-    }, 300);
+    }, getDialogExitMs());
 }
 
 closeModal.addEventListener('click', () => {
@@ -1488,11 +1524,11 @@ aboutBtn.addEventListener('click', () => {
 });
 
 closeAboutModal.addEventListener('click', () => {
-    aboutModal.classList.remove('active');
+    closeModalWithAnimation(aboutModal);
 });
 
 backFromAboutBtn.addEventListener('click', () => {
-    aboutModal.classList.remove('active');
+    closeModalWithAnimation(aboutModal);
 });
 
 // 圆角控制功能
@@ -1737,6 +1773,11 @@ function loadAdvancedSettings() {
     document.getElementById('clockFormatLabel').textContent = localStorage.getItem('clockFormat') === '12' ? '12 小时' : '24 小时';
     document.getElementById('advancedEntryClicksInput').value = cfgNum('advancedEntryClicks', 10);
 
+    // 弹窗动效
+    setCustomSelectValue('dialogAnimInContainer', localStorage.getItem('dialogAnimIn') || 'scale');
+    setCustomSelectValue('dialogAnimOutContainer', localStorage.getItem('dialogAnimOut') || 'scale');
+    document.getElementById('dialogAnimDurationInput').value = cfgNum('dialogAnimDuration', 300);
+
     // 保存原始状态用于比较
     saveAdvancedSettingsOriginalState();
 }
@@ -1770,7 +1811,10 @@ function collectExtraAdvancedState() {
         glowAlpha: val('glowAlphaInput'),
         tempUnit: chk('tempUnitToggle'),
         clockFormat: chk('clockFormatToggle'),
-        advancedEntryClicks: val('advancedEntryClicksInput')
+        advancedEntryClicks: val('advancedEntryClicksInput'),
+        dialogAnimIn: getCustomSelectValue('dialogAnimInContainer'),
+        dialogAnimOut: getCustomSelectValue('dialogAnimOutContainer'),
+        dialogAnimDuration: val('dialogAnimDurationInput')
     };
 }
 
@@ -1924,6 +1968,11 @@ function saveAdvancedSettings() {
     localStorage.setItem('tempUnit', document.getElementById('tempUnitToggle').checked ? 'f' : 'c');
     localStorage.setItem('clockFormat', document.getElementById('clockFormatToggle').checked ? '12' : '24');
     localStorage.setItem('advancedEntryClicks', document.getElementById('advancedEntryClicksInput').value || '10');
+    
+    // 弹窗动效
+    localStorage.setItem('dialogAnimIn', getCustomSelectValue('dialogAnimInContainer') || 'scale');
+    localStorage.setItem('dialogAnimOut', getCustomSelectValue('dialogAnimOutContainer') || 'scale');
+    localStorage.setItem('dialogAnimDuration', document.getElementById('dialogAnimDurationInput').value || '300');
 
     document.getElementById('tempUnitLabel').textContent = localStorage.getItem('tempUnit') === 'f' ? '华氏度' : '摄氏度';
     document.getElementById('clockFormatLabel').textContent = localStorage.getItem('clockFormat') === '12' ? '12 小时' : '24 小时';
@@ -1940,6 +1989,7 @@ function saveAdvancedSettings() {
 
     // 立即应用外观与数据源变更
     applyAppearanceSettings();
+    applyDialogAnimSettings();
     getWeather();
     syncTimeSource();
     updateTime();
@@ -2079,6 +2129,22 @@ window.dockParams = {
     maxLift: -14,
     radius: 180
 };
+
+// ===== 弹窗动效 =====
+function getDialogExitMs() {
+    return Math.round(clampNum(cfgNum('dialogAnimDuration', 300), 120, 800) * 0.75);
+}
+
+function applyDialogAnimSettings() {
+    const animIn = localStorage.getItem('dialogAnimIn') || 'scale';
+    const animOut = localStorage.getItem('dialogAnimOut') || 'scale';
+    const duration = clampNum(cfgNum('dialogAnimDuration', 300), 120, 800);
+    
+    document.body.dataset.animIn = animIn;
+    document.body.dataset.animOut = animOut;
+    document.documentElement.style.setProperty('--dlg-dur-in', duration + 'ms');
+    document.documentElement.style.setProperty('--dlg-dur-out', Math.round(duration * 0.75) + 'ms');
+}
 
 function applyAppearanceSettings() {
     const dockEnabled = cfgBool('dockEnabled', true);
@@ -2249,7 +2315,7 @@ window.addEventListener('click', (e) => {
     }
     
     if (e.target === aboutModal) {
-        aboutModal.classList.remove('active');
+        closeModalWithAnimation(aboutModal);
     }
     
     if (e.target === customDialog.dialog) {
@@ -2388,10 +2454,8 @@ function performSearch() {
 
 // 初始化
 function init() {
-    // 触屏设备标记（供 CSS 适配）
-    if (isTouchDevice) {
-        document.body.setAttribute('data-touch', '');
-    }
+    // 初始化输入设备检测（支持二合一动态切换）
+    initInputModeDetection();
     
     loadLinksFromStorage();
     renderLinksGrid();
@@ -2420,6 +2484,7 @@ function init() {
     
     // 应用可配置外观与时间源
     applyAppearanceSettings();
+    applyDialogAnimSettings();
     syncTimeSource();
     
     // 初始化自定义选择框
@@ -2442,7 +2507,8 @@ const CONFIG_STORAGE_KEYS = [
     'cardBorderRadius', 'iconBorderRadius',
     'dockEnabled', 'dockScale', 'dockRadius', 'dockLift', 'rippleDelay',
     'tempUnit', 'clockFormat', 'gridMinWidth', 'pageTitle', 'advancedEntryClicks',
-    'customLocation', 'customLocationName', 'accuWeatherKey', 'weatherComKey'
+    'customLocation', 'customLocationName', 'accuWeatherKey', 'weatherComKey',
+    'dialogAnimIn', 'dialogAnimOut', 'dialogAnimDuration'
 ];
 
 function exportConfig() {

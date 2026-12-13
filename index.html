@@ -12,7 +12,7 @@
     <!-- Font Awesome 6.4.0 -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- 分离的样式文件 -->
-    <link rel="stylesheet" href="css/style.css?v=20261213a">
+    <link rel="stylesheet" href="css/style.css?v=20261213b">
 </head>
 <body>
     <!-- 保持所有HTML内容不变 -->
@@ -838,6 +838,60 @@
                         </div>
                     </div>
                 </div>
+                
+                <div class="settings-group">
+                    <h3 class="settings-title">
+                        <i class="fas fa-wand-magic-sparkles"></i>
+                        <span>弹窗动效</span>
+                    </h3>
+                    <div class="settings-options">
+                        <div class="settings-option">
+                            <div class="settings-option-content">
+                                <div class="settings-label">进入动效</div>
+                                <div class="settings-description">对话框打开时播放的动画</div>
+                            </div>
+                            <div class="settings-control">
+                                <div class="custom-select" id="dialogAnimInContainer">
+                                    <div class="select-selected">缩放</div>
+                                    <div class="select-items select-hide">
+                                        <div data-value="scale">缩放</div>
+                                        <div data-value="slide">上滑</div>
+                                        <div data-value="fade">淡入</div>
+                                        <div data-value="bounce">弹性</div>
+                                        <div data-value="flip">翻转</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="settings-option">
+                            <div class="settings-option-content">
+                                <div class="settings-label">退出动效</div>
+                                <div class="settings-description">对话框关闭时播放的动画，可与进入动效不同</div>
+                            </div>
+                            <div class="settings-control">
+                                <div class="custom-select" id="dialogAnimOutContainer">
+                                    <div class="select-selected">缩小</div>
+                                    <div class="select-items select-hide">
+                                        <div data-value="scale">缩小</div>
+                                        <div data-value="slide">下滑</div>
+                                        <div data-value="fade">淡出</div>
+                                        <div data-value="bounce">回弹</div>
+                                        <div data-value="flip">翻转</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="settings-option">
+                            <div class="settings-option-content">
+                                <div class="settings-label">动画时长</div>
+                                <div class="settings-description">进入动画时长（毫秒），退出默认为其 75%</div>
+                            </div>
+                            <div class="settings-control">
+                                <input type="number" id="dialogAnimDurationInput" class="text-input" min="120" max="800" step="20">
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
             
             <div class="modal-footer">
@@ -876,7 +930,7 @@
                     </h3>
                     <div class="version-info">
                         <div class="version-label">版本号</div>
-                        <div class="version-value" id="versionNumber">v15.0.0</div>
+                        <div class="version-value" id="versionNumber">v15.1.0</div>
                     </div>
                     <div class="version-info">
                         <div class="version-label">发布日期</div>
@@ -945,7 +999,7 @@
     </div>
 
     <!-- 分离的JavaScript文件 -->
-    <script src="js/script.js?v=20261213a"></script>
+    <script src="js/script.js?v=20261213b"></script>
     <!-- Font Awesome CDN fallback 检测 -->
     <script>
     (function() {
