@@ -1389,7 +1389,7 @@ function openAdvancedSettings() {
 }
 
 // 关闭模态框函数
-function closeModalWithAnimation(modal) {
+function closeModalWithAnimation(modal, onClosed) {
     modal.classList.add('fade-out');
     setTimeout(() => {
         modal.classList.remove('active', 'fade-out');
@@ -1397,7 +1397,15 @@ function closeModalWithAnimation(modal) {
         if (modal === customizeModal) {
             addLinkModal.classList.remove('active', 'fade-out');
         }
+        if (typeof onClosed === 'function') onClosed();
     }, getDialogExitMs());
+}
+
+// 关闭高级设置后回到「关于」，保持面板逐级返回、同一时间只有一层
+function closeAdvancedSettingsPanel() {
+    closeModalWithAnimation(advancedSettingsModal, () => {
+        aboutModal.classList.add('active');
+    });
 }
 
 closeModal.addEventListener('click', () => {
@@ -1488,16 +1496,16 @@ closeSettingsModal.addEventListener('click', () => {
 
 // 高级设置对话框功能
 closeAdvancedSettingsModal.addEventListener('click', () => {
-    closeModalWithAnimation(advancedSettingsModal);
+    closeAdvancedSettingsPanel();
 });
 
 cancelAdvancedSettingsBtn.addEventListener('click', () => {
-    closeModalWithAnimation(advancedSettingsModal);
+    closeAdvancedSettingsPanel();
 });
 
 saveAdvancedSettingsBtn.addEventListener('click', () => {
     saveAdvancedSettings();
-    closeModalWithAnimation(advancedSettingsModal);
+    closeAdvancedSettingsPanel();
 });
 
 resetAdvancedSettingsBtn.addEventListener('click', () => {
@@ -1520,6 +1528,8 @@ document.getElementById('quickLinksOpenInNewTabToggle').addEventListener('change
 
 // 关于对话框功能 - 使用新样式
 aboutBtn.addEventListener('click', () => {
+    // 关于与设置互斥：先收起设置，避免两层叠加
+    settingsModal.classList.remove('active', 'fade-out');
     aboutModal.classList.add('active');
 });
 
@@ -1528,7 +1538,8 @@ closeAboutModal.addEventListener('click', () => {
 });
 
 backFromAboutBtn.addEventListener('click', () => {
-    closeModalWithAnimation(aboutModal);
+    // 从设置进入关于，「返回」回到设置
+    closeModalWithAnimation(aboutModal, () => settingsModal.classList.add('active'));
 });
 
 // 圆角控制功能
@@ -2302,15 +2313,15 @@ window.addEventListener('click', (e) => {
                 .then(result => {
                     if (result === 'save') {
                         saveAdvancedSettings();
-                        closeModalWithAnimation(advancedSettingsModal);
+                        closeAdvancedSettingsPanel();
                     } else if (result === 'exit') {
-                        closeModalWithAnimation(advancedSettingsModal);
+                        closeAdvancedSettingsPanel();
                         loadAdvancedSettings();
                     }
                     // 如果result是'cancel'，则不做任何操作，保持对话框打开
                 });
         } else {
-            closeModalWithAnimation(advancedSettingsModal);
+            closeAdvancedSettingsPanel();
         }
     }
     
