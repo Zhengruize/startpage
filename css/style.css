@@ -273,10 +273,8 @@
         }
 
         .link-card {
-            /* 玻璃材质：半透明 + 毛玻璃模糊 */
+            /* 半透明材质：背景为纯色，模糊无视觉收益且开销高 */
             background: rgba(255, 255, 255, 0.52);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
             border: 1px solid rgba(255, 255, 255, 0.35);
             border-radius: var(--border-radius-card);
             padding: 24px 20px;
@@ -290,13 +288,10 @@
             color: var(--text-color);
             position: relative;
             overflow: hidden;
-            /* Dock 效果：弹性曲线 */
+            /* Dock 效果：弹性曲线（只过渡合成属性，阴影不做逐帧重绘） */
             transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1),
-                        box-shadow 0.25s ease,
-                        border-color 0.3s ease,
-                        box-shadow 0.3s ease;
+                        border-color 0.3s ease;
             transform-origin: bottom center;
-            will-change: transform;
         }
         
         /* 暗色模式下卡片的玻璃材质 */
@@ -404,7 +399,7 @@
             background: transparent;
             transition: opacity 0.3s ease;
             opacity: 0;
-            will-change: left, top;
+            will-change: transform;
         }
 
         /* 浅色模式光晕：非深色模式 + glow-light-on 类时显示 */
@@ -444,10 +439,8 @@
         }
 
         .widget {
-            /* 玻璃材质 */
+            /* 半透明材质：背景为纯色，模糊无视觉收益且开销高 */
             background: rgba(255, 255, 255, 0.52);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
             border: 1px solid rgba(255, 255, 255, 0.35);
             border-radius: var(--border-radius-card);
             padding: 28px;
@@ -1417,6 +1410,10 @@
             justify-content: center;
             color: white;
             font-size: 12px;
+        }
+
+        /* 仅在对话框可见时播放脉冲，避免隐藏状态下持续占用渲染 */
+        .custom-dialog.active .dialog-icon {
             animation: pulse 2s infinite;
         }
 

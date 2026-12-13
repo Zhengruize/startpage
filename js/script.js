@@ -608,8 +608,7 @@ function setupGlobalCursorGlow() {
     let rafId = null;
     
     function updateGlow(x, y) {
-        glow.style.left = x + 'px';
-        glow.style.top = y + 'px';
+        glow.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     }
     
     document.addEventListener('mousemove', (e) => {
